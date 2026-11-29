@@ -1,110 +1,136 @@
-import { execSync } from "child_process";
-import { ExtensionContext, Uri, workspace } from "vscode";
+import { execFile } from "child_process";
+import { promisify } from "util";
+import { ExtensionContext, TextDocument, workspace } from "vscode";
 import { xmlToObject } from '../utils';
 import { updateRepoInfo } from "./RepoInfo";
-import { fileExists } from "./FShelper";
+import { fileExists, isBinaryFile } from "./FShelper";
 import * as logger from "./logger";
-import * as localizedFormat from 'dayjs/plugin/localizedFormat';
-import * as dayjs from 'dayjs';
+import dayjs from 'dayjs';  
+import localizedFormat from 'dayjs/plugin/localizedFormat'; 
 
-export { blameLines, updateBlameInfo, resetFileName, resetBlameInfo, setBlameFormat, dataFormatter };
+export {
+    blameLines,
+    updateBlameInfo,
+    resetFileName,
+    resetBlameInfo,
+    setBlameFormat,
+    dataFormatter,
+};
 
+const execFileAsync = promisify(execFile);
+dayjs.extend(localizedFormat);
 
 type BlameXMLInfo = {
-    _attributes: { "line-number": string; };
-    commit: {
-        _attributes: { revision: string; };
-        author: { _text: string; };
-        date: { _text: string; };
+    _attributes: { "line-number": string };
+    commit?: {
+        _attributes: { revision: string };
+        author?: { _text: string };
+        date?: { _text: string };
     };
 };
 
-type BlameInfo = {
-    author: string,
-    date: string,
-    revision: string,
-    nline: number
-    text: string,
+export type BlameInfo = {
+    author?: string;
+    date?: string;
+    revision?: string;
+    text: string;
+    stub?: boolean;
 };
 
-
-let dateFormat: string = "";
-let blameFormat: string = "";
+let dateFormat = "ll";
+let blameFormat = "${author}, ${date} • ⧟r${revision}";
 let blameLines: BlameInfo[] = [];
-let fileName: string = "";
-
-
-dayjs.extend(localizedFormat);
-
+let currentFileKey = "";
+let lastFailedKey = "";
+let updateGen = 0;
 
 const dataFormatter = (date: string): string => dayjs(date).format(dateFormat);
-
 
 const setBlameFormat = (text: string | undefined, date: string | undefined) => {
     dateFormat = date ?? "ll";
     blameFormat = text ?? "${author}, ${date} • ⧟r${revision}";
-}
+};
 
-
-const resetFileName = () => fileName = "";
-
+const resetFileName = () => {
+    currentFileKey = "";
+    lastFailedKey = "";
+};
 
 const resetBlameInfo = () => {
     blameLines = [];
-    resetFileName();
+    currentFileKey = "";
+    lastFailedKey = "";
     logger.log("Blame info reset");
 };
 
+const buildText = (author: string, date: string, revision: string): string =>
+    blameFormat
+        .replace(/\$\{\s*author\s*\}/g, author)
+        .replace(/\$\{\s*date\s*\}/g, date)
+        .replace(/\$\{\s*revision\s*\}/g, revision);
 
-const updateBlameInfo = (context: ExtensionContext, file: Uri) => {
-    const filePath = workspace.asRelativePath(file, false);
+/**
+ * @returns готовые строки blame, если они относятся к текущему документу;
+ *          null — если запрос устарел/упал (декорации не выставляем).
+ */
+const updateBlameInfo = async (
+    context: ExtensionContext,
+    document: TextDocument,
+    force = false,
+): Promise<BlameInfo[] | null> => {
+    const file = document.uri;
 
-    if (!fileExists(file)) {
+    if (!fileExists(file) || isBinaryFile(file)) {
         resetBlameInfo();
-        return
+        return null;
     }
 
-    if (filePath !== fileName) {
-        fileName = filePath;
+    const fileKey = file.fsPath;
+    if (!force && (fileKey === currentFileKey || fileKey === lastFailedKey)) {
+        return blameLines;
+    }
 
-        logger.log("file", filePath);
+    const myGen = ++updateGen;
+    currentFileKey = fileKey;
 
-        const rootPath = workspace.getWorkspaceFolder(file)?.uri.fsPath || ".";
-        updateRepoInfo(filePath, rootPath, context);
+    const relativePath = workspace.asRelativePath(file, false);
+    const rootPath = workspace.getWorkspaceFolder(file)?.uri.fsPath || ".";
+    logger.log("file", relativePath);
+    updateRepoInfo(relativePath, rootPath, context);
 
-        try {
+    try {
+        const { stdout } = await execFileAsync(
+            "svn",
+            ["blame", "--xml", relativePath],
+            { cwd: rootPath, encoding: "utf8", maxBuffer: 100 * 1024 * 1024 },
+        );
 
-            const blameXML = execSync(`svn blame --xml "${filePath}"`, { cwd: rootPath }).toString();
-            const entry: BlameXMLInfo[] = xmlToObject<any>(blameXML)?.blame?.target?.entry ?? [];
+        if (myGen !== updateGen) return null; // устарел — кто-то обогнал
 
-            blameLines = entry.map(x => {
+        const entries: BlameXMLInfo[] = xmlToObject<any>(stdout)?.blame?.target?.entry ?? [];
 
-                if (x.commit === undefined) return { text: "Uncommitted changes" } as BlameInfo;
+        const lines: BlameInfo[] = entries.map(x => {
+            if (!x.commit) return { text: "Uncommitted changes" };
+            const author = x.commit.author?._text ?? "";
+            const date = x.commit.date?._text ? dataFormatter(x.commit.date._text) : "";
+            const revision = x.commit._attributes.revision;
+            return { author, date, revision, text: buildText(author, date, revision) };
+        });
 
-                const date = dataFormatter(x.commit.date._text);
-                const author = x.commit.author._text;
-
-                return {
-                    author,
-                    date,
-                    revision: x.commit._attributes.revision,
-                    nline: +x._attributes["line-number"],
-                    text: blameFormat
-                        .replace(/(\$\{\s*author\s*\})/, author)
-                        .replace(/(\$\{\s*date\s*\})/, date)
-                        .replace(/(\$\{\s*revision\s*\})/, x.commit._attributes.revision),
-                };
-            });
-
-            blameLines.push({
-                text: "Last empty line is missing from blame",
-            } as BlameInfo);
+        // svn blame не возвращает финальную пустую строку — добавляем заглушку,
+        // но только если её реально не хватает.
+        if (document.lineCount > lines.length) {
+            lines.push({ text: "Last empty line is missing from blame", stub: true });
         }
-        catch (error: Error | any) {
-            resetBlameInfo();
-            logger.error(error);
-        }
+
+        blameLines = lines;
+        lastFailedKey = "";
+        return lines;
+    } catch (e) {
+        if (myGen !== updateGen) return null;
+        lastFailedKey = fileKey;
+        blameLines = [];
+        logger.error(`svn blame failed for ${relativePath}`, e);
+        return null;
     }
 };
-
-
