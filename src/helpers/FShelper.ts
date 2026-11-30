@@ -1,13 +1,11 @@
 import { Uri } from 'vscode';
 import { existsSync, openSync, readSync, closeSync } from "fs";
 
-
-const fileExists = (filePath: Uri): boolean => existsSync(filePath.fsPath);
+export const fileExists = (filePath: Uri): boolean => existsSync(filePath.fsPath);
 
 const binaryCache = new Map<string, boolean>();
 
-/** Null-байт в первых 8 KB — сигнатура бинарника (как у git). */
-const isBinaryFile = (filePath: Uri): boolean => {
+export const isBinaryFile = (filePath: Uri): boolean => {
     const key = filePath.fsPath;
     const cached = binaryCache.get(key);
     if (cached !== undefined) return cached;
@@ -30,5 +28,3 @@ const isBinaryFile = (filePath: Uri): boolean => {
     binaryCache.set(key, result);
     return result;
 };
-
-export { fileExists, isBinaryFile };

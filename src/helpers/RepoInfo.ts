@@ -4,26 +4,23 @@ import { loadCommitInfo } from "./CommitInfo";
 import { xmlToObject } from '../utils';
 import * as logger from "./logger";
 
-export { updateRepoInfo, resetRepoInfo, repoInfo };
-
-
-type RepoInfoType = {
+export type RepoInfoType = {
     url: string;
     uuid: string;
 };
 
-const repoInfo: RepoInfoType = { url: "", uuid: "" };
+export const repoInfo: RepoInfoType = { url: "", uuid: "" };
 
-const resetRepoInfo = () => {
+export const resetRepoInfo = () => {
     repoInfo.url = "";
     repoInfo.uuid = "";
 };
 
-const updateRepoInfo = (relativePath: string, rootPath: string, context: ExtensionContext) => {
+export const updateRepoInfo = (relativePath: string, rootPath: string, context: ExtensionContext) => {
     try {
         const stdout = execFileSync(
             "svn",
-            ["info", "--xml", relativePath],
+            ["info", "--xml", "--non-interactive", relativePath],
             { cwd: rootPath, encoding: "utf8", maxBuffer: 50 * 1024 * 1024 },
         );
         const result = xmlToObject<any>(stdout);
@@ -32,7 +29,7 @@ const updateRepoInfo = (relativePath: string, rootPath: string, context: Extensi
         repoInfo.uuid = result?.info?.entry?.repository?.uuid?._text ?? "";
 
         logger.log("repo info", repoInfo);
-        loadCommitInfo(context);
+        loadCommitInfo(context, repoInfo.uuid);
     } catch (e) {
         resetRepoInfo();
         logger.error(`svn info failed for ${relativePath}`, e);

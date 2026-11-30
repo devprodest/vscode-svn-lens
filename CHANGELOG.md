@@ -1,6 +1,20 @@
 # Change Log
 
 
+## 1.2.0
+
+### Added
+- **Revision Column:** Displays revision, author, and date next to the code. Consecutive lines from the same commit are grouped, and each revision gets a unique pastel color.
+- **Commit Highlight:** Highlights all lines belonging to the same commit as the cursor. Toggled together with the Revision Column.
+- **Caching & Performance:** Persistent blame cache (validated by `mtime` and repository UUID) and background prefetching of `svn log` for instant hovers. Added `svnlens.debounceMs` setting.
+- **Settings:** `svnlens.revisionColumn.enabled`, `svnlens.revisionColumn.format`.
+
+### Fixed
+- Prevented extension freezes by adding `--non-interactive` to all SVN commands.
+- Fixed a bug where blame from the previous file would render on newly opened files.
+- Fixed column alignment using fixed-width CSS to prevent layout shifts.
+
+
 ## 1.1.0
 
 ### Changed

@@ -17,7 +17,7 @@
     },
     "homepage": "https://github.com/devprodest/vscode-svn-lens#readme",
     "icon": "assets/vscode-svnlens.png",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "engines": {
         "vscode": "^1.85.0"
     },
@@ -54,16 +54,51 @@
                     "svnlens.currentLine.format": {
                         "type": "string",
                         "default": "${author}, ${date} • ⧟r${revision}",
-                        "markdownDescription": "Specifies the format of the inline blame annotation. Date formatting is controlled by the `#svnlens.currentLine.dateFormat#` setting",
+                        "markdownDescription": "Format of the inline blame annotation.",
                         "scope": "window",
                         "order": 20
                     },
                     "svnlens.currentLine.dateFormat": {
                         "type": "string",
                         "default": "ll",
-                        "markdownDescription": "Specifies how to format absolute dates (e.g. using the `${date}` token) for the inline blame annotation. See the dayjs docs for supported formats",
+                        "markdownDescription": "Date format for the inline blame annotation.",
                         "scope": "window",
                         "order": 30
+                    }
+                }
+            },
+            {
+                "id": "revision-column",
+                "title": "Revision Column & Highlight",
+                "order": 20,
+                "properties": {
+                    "svnlens.revisionColumn.enabled": {
+                        "type": "boolean",
+                        "default": false,
+                        "description": "Show the revision column on the left and highlight lines from the same commit.",
+                        "scope": "window",
+                        "order": 10
+                    },
+                    "svnlens.revisionColumn.format": {
+                        "type": "string",
+                        "default": "r${revision} • ${author} • ${date}",
+                        "markdownDescription": "Format of the revision column. Tokens: `${revision}`, `${author}`, `${date}`, `${relDate}`, `${msg}`.",
+                        "scope": "window",
+                        "order": 20
+                    }
+                }
+            },
+            {
+                "id": "performance",
+                "title": "Performance",
+                "order": 30,
+                "properties": {
+                    "svnlens.debounceMs": {
+                        "type": "number",
+                        "default": 100,
+                        "description": "Debounce delay (ms) before updating decorations after cursor moves.",
+                        "scope": "window",
+                        "order": 10
                     }
                 }
             }
@@ -73,12 +108,21 @@
                 "command": "svnlens.updateBlame",
                 "title": "Update SVN Blame",
                 "category": "SVN"
+            },
+            {
+                "command": "svnlens.toggleRevisionColumn",
+                "title": "Toggle Revision Column",
+                "category": "SVN"
             }
         ],
         "menus": {
             "commandPalette": [
                 {
                     "command": "svnlens.updateBlame",
+                    "when": "true"
+                },
+                {
+                    "command": "svnlens.toggleRevisionColumn",
                     "when": "true"
                 }
             ]
